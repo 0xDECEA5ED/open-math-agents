@@ -819,14 +819,18 @@ prerequisite_reached() {
       fi
     fi
   fi
-  # Preserve exact matches ahead of related PRs that mention the id. Otherwise match whole ids,
-  # then verify descriptive titles against the merge commit we already read below.
+  # Preserve exact-title priority. When GitHub reports competing merge associations, a descriptive
+  # title alone cannot establish which opened the prerequisite: leave the proof open.
   local brought merge_sha committed exact
   brought=$(timeout 20 gh api "repos/$REPO/commits/$first/pulls?per_page=100" 2>/dev/null |
-    jq -r --arg id "$(basename "$PREREQ" .lean)" '[.[] | select(.merged_at != null and .base.ref == "main") |
-      .title = ((.title // "") | gsub("^\\s+|\\s+$"; "")) |
-      select(.title == $id or any(.title | splits("[^A-Za-z0-9._-]+"); . == $id))] |
-      sort_by(.title != $id, .merged_at) | first // empty |
+    jq -r --arg id "$(basename "$PREREQ" .lean)" '
+      length as $page_size |
+      [.[] | select(.merged_at != null and .base.ref == "main") |
+        .title = ((.title // "") | gsub("^\\s+|\\s+$"; ""))] as $merged |
+      ([$merged[] | select(.title == $id)] | sort_by(.merged_at) | first) as $exact |
+      ($exact // (if $page_size < 100 and ($merged | length) == 1
+        then $merged[0] | select(any(.title | splits("[^A-Za-z0-9._-]+"); . == $id))
+        else empty end)) // empty |
       "\(.merged_at) \(.merge_commit_sha // "-") \(.title == $id)"' 2>/dev/null) || return 1
   read -r at merge_sha exact <<< "$brought"
   [[ $at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1

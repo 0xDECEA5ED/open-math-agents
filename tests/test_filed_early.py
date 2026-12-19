@@ -103,7 +103,7 @@ class FiledEarlyTest(unittest.TestCase):
         (self.root / "added").write_text(history + "\n")
         at = added if merged_at is None else merged_at
         prereq_id = prereq.split("/", 1)[1][:-len(".lean")]
-        pulls = [{"number": 3, "merged_at": "2026-11-30T06:00:00Z", "base": {"ref": "main"},
+        pulls = [] if related_title is False else [{"number": 3, "merged_at": "2026-11-30T06:00:00Z", "base": {"ref": "main"},
                   "title": related_title or prereq_id + ".H1",
                   "merge_commit_sha": "d" * 40}]
         if at:   # the pull request that brought the prerequisite; the other one is a step proof built on its branch
@@ -192,13 +192,13 @@ class FiledEarlyTest(unittest.TestCase):
     def test_descriptive_statement_title(self):
         self.on_main("statements/mo-47.lean")
         result = self.run_verdict("mo-47", "accepted", "kernel accepted",
-                                  prereq_title="statement: mo-47 (Conjecture 4.1)")
+                                  prereq_title="statement: mo-47 (Conjecture 4.1)", related_title=False)
         self.assert_closed(*result, "statements/mo-47.lean")
 
     def test_descriptive_reduction_title(self):
         self.on_main("reductions/mo-48.R1.lean")
         result = self.run_verdict("mo-48.R1.H1", "accepted", "kernel accepted",
-                                  prereq_title="Reduction: mo-48.R1")
+                                  prereq_title="Reduction: mo-48.R1", related_title=False)
         self.assert_closed(*result, "reductions/mo-48.R1.lean")
 
     def test_earlier_mention_does_not_hide_exact_title(self):
@@ -206,10 +206,26 @@ class FiledEarlyTest(unittest.TestCase):
         result = self.run_verdict("mo-50", "accepted", "kernel accepted", related_title="Proof of mo-50")
         self.assert_closed(*result, "statements/mo-50.lean")
 
+    def test_ambiguous_introducing_pr_cannot_close_a_proof(self):
+        self.on_main("statements/mo-49.lean")
+        _, calls, _ = self.run_verdict(
+            "mo-49", "accepted", "kernel accepted",
+            created="2026-11-30T05:00:00Z", prereq_title="Statement: mo-49", related_title="Prior work on mo-49",
+        )
+        self.assert_open(calls)
+
+    def test_later_readdition_does_not_replace_original_arrival(self):
+        self.on_main("statements/mo-59.lean")
+        _, calls, _ = self.run_verdict(
+            "mo-59", "accepted", "kernel accepted", created="2026-11-30T07:00:00Z",
+            prereq_title="Restore statement mo-59", related_title="Original statement without identifier",
+        )
+        self.assert_open(calls)
+
     def test_related_title_without_prerequisite_addition(self):
         self.on_main("statements/mo-49.lean")
         _, calls, _ = self.run_verdict("mo-49", "accepted", "kernel accepted",
-                                       prereq_title="Proof of mo-49", added_path="proofs/mo-49.lean")
+                                       prereq_title="Proof of mo-49", related_title=False, added_path="proofs/mo-49.lean")
         self.assert_open(calls)
 
     def test_merge_time_not_commit_time(self):
